@@ -3,8 +3,9 @@ from flask import Flask
 from flask_mail import Mail
 from dotenv import load_dotenv
 
-# Load environment variables from .env file
-load_dotenv()
+# Load environment variables from .env file explicitly
+env_path = os.path.join(os.path.dirname(__file__), '.env')
+load_dotenv(dotenv_path=env_path)
 
 import sys
 # Add the parent directory (project root) to sys.path so 'app' is recognized as a package
