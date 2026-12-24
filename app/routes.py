@@ -16,10 +16,15 @@ def get_mail():
     return mail
 
 
+from werkzeug.exceptions import HTTPException
+
+
 @main.app_errorhandler(Exception)
 def handle_unexpected_error(e):
     """Global error handler to prevent full app crashes in production."""
-    current_app.logger.error(f"Unhandled Exception: {e}")
+    if isinstance(e, HTTPException):
+        return e
+    current_app.logger.exception("Unhandled Exception during request")
     flash("An unexpected error occurred while processing your request. Please try again later.", "error")
     return redirect(url_for('main.login'))
 
@@ -69,9 +74,12 @@ def signup():
             if not existing.get('is_verified'):
                 # Resend OTP for incomplete signup
                 otp = User.generate_and_store_otp(email)
-                _send_otp_email(email, name, otp)
+                sent = _send_otp_email(email, name, otp)
                 session['otp_email'] = email
-                flash('Account exists but is unverified. A new OTP has been sent.', 'warning')
+                if sent:
+                    flash('Account exists but is unverified. A new OTP has been sent.', 'warning')
+                else:
+                    flash('Account exists but is unverified. We could not send the OTP email right now—please try resending.', 'error')
                 return redirect(url_for('main.verify_otp'))
             flash('Email already registered. Please log in.', 'error')
             return redirect(url_for('main.login'))
@@ -81,17 +89,20 @@ def signup():
 
         # Generate + send OTP
         otp = User.generate_and_store_otp(email)
-        _send_otp_email(email, name, otp)
+        sent = _send_otp_email(email, name, otp)
 
         session['otp_email'] = email
-        flash('Account created! Check your email for the 6-digit OTP.', 'success')
+        if sent:
+            flash('Account created! Check your email for the 6-digit OTP.', 'success')
+        else:
+            flash('Account created, but we could not send the OTP email right now. Please try resending.', 'error')
         return redirect(url_for('main.verify_otp'))
 
     return render_template('signup.html')
 
 
 def _send_otp_email(email, name, otp):
-    """Send OTP email – silently fails if mail not configured."""
+    """Send OTP email and return True on success, False on failure."""
     try:
         mail = get_mail()
         msg = Message(
@@ -106,8 +117,10 @@ def _send_otp_email(email, name, otp):
             <p style='color:#6b7280;font-size:13px'>This code expires in <strong>5 minutes</strong>. Do not share it with anyone.</p>
         </div>"""
         mail.send(msg)
+        return True
     except Exception as e:
-        current_app.logger.warning(f'OTP email failed: {e}')
+        current_app.logger.warning(f'OTP email failed: {type(e).__name__}: {e}')
+        return False
 
 
 @main.route('/verify-otp', methods=['GET', 'POST'])
@@ -142,8 +155,11 @@ def resend_otp():
     if not user:
         return redirect(url_for('main.signup'))
     otp = User.generate_and_store_otp(email)
-    _send_otp_email(email, user.get('name', ''), otp)
-    flash('A new OTP has been sent to your email.', 'success')
+    sent = _send_otp_email(email, user.get('name', ''), otp)
+    if sent:
+        flash('A new OTP has been sent to your email.', 'success')
+    else:
+        flash('Could not send the OTP email right now. Please try again later.', 'error')
     return redirect(url_for('main.verify_otp'))
 
 
@@ -225,10 +241,13 @@ def forgot_password():
 
         # Generate + send OTP
         otp = User.generate_and_store_otp(email)
-        _send_otp_email(email, user.get('name', 'User'), otp)
+        sent = _send_otp_email(email, user.get('name', 'User'), otp)
 
         session['reset_email'] = email
-        flash('Check your email for the 6-digit OTP to reset your password.', 'success')
+        if sent:
+            flash('Check your email for the 6-digit OTP to reset your password.', 'success')
+        else:
+            flash('Could not send the OTP email right now. Please try again later.', 'error')
         return redirect(url_for('main.verify_reset_otp'))
 
     return render_template('forgot_password.html')
@@ -266,8 +285,11 @@ def resend_reset_otp():
     if not user:
         return redirect(url_for('main.forgot_password'))
     otp = User.generate_and_store_otp(email)
-    _send_otp_email(email, user.get('name', ''), otp)
-    flash('A new OTP has been sent to your email.', 'success')
+    sent = _send_otp_email(email, user.get('name', ''), otp)
+    if sent:
+        flash('A new OTP has been sent to your email.', 'success')
+    else:
+        flash('Could not send the OTP email right now. Please try again later.', 'error')
     return redirect(url_for('main.verify_reset_otp'))
 
 
